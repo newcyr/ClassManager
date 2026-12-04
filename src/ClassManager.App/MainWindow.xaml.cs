@@ -38,8 +38,7 @@ public partial class MainWindow : Window
     {
         ConfigStore.Normalize(_config);
 
-        SubjectOptions.Clear();
-        foreach (var s in _config.Subjects) SubjectOptions.Add(s);
+        SyncSubjectOptions();
 
         ListSubjects.ItemsSource = null;
         ListSubjects.ItemsSource = _config.Subjects;
@@ -61,13 +60,38 @@ public partial class MainWindow : Window
         AccountList.ItemsSource = _config.SeewoAccounts;
 
         TxtDefaultAdvance.Text = _config.DefaultAdvanceMinutes.ToString();
+        TxtDefaultClassMinutes.Text = _config.DefaultClassMinutes.ToString();
         TxtRingtone.Text = _config.RingtonePath;
         ChkAlarmEnabled.IsChecked = _config.AlarmEnabled;
         ChkSeewoLogin.IsChecked = _config.SeewoLoginEnabled;
+        ChkSnapshotRestore.IsChecked = _config.SnapshotRestoreEnabled;
         ChkAutoStart.IsChecked = _config.StartWithWindows;
+        UpdateSnapshotStatus();
 
         RebindingEntries();
         RefreshStatus();
+    }
+
+    /// <summary>
+    /// 就地同步科目下拉选项：绝不 Clear，避免 ComboBox 把课程条目的 Subject 写成 null，
+    /// 从而修复“导入 JSON 后再保存课程不显示”的问题。
+    /// </summary>
+    private void SyncSubjectOptions()
+    {
+        var desired = _config.Subjects;
+        for (var i = SubjectOptions.Count - 1; i >= 0; i--)
+        {
+            if (!desired.Contains(SubjectOptions[i])) SubjectOptions.RemoveAt(i);
+        }
+        for (var i = 0; i < desired.Count; i++)
+        {
+            var item = desired[i];
+            if (i < SubjectOptions.Count && string.Equals(SubjectOptions[i], item, StringComparison.Ordinal))
+                continue;
+            var existing = SubjectOptions.IndexOf(item);
+            if (existing >= 0) SubjectOptions.Move(existing, i);
+            else SubjectOptions.Insert(i, item);
+        }
     }
 
     private Timetable? SelectedTimetable => ListTimetables.SelectedItem as Timetable;
@@ -421,6 +445,11 @@ public partial class MainWindow : Window
             MessageBox.Show("默认提前分钟数需为 0 - 180 之间的整数。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
+        if (!int.TryParse(TxtDefaultClassMinutes.Text.Trim(), out var classMinutes) || classMinutes < 1 || classMinutes > 300)
+        {
+            MessageBox.Show("默认课堂时长需为 1 - 300 之间的整数（分钟）。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
         foreach (var item in _config.SmartUrls)
         {
             if (ConfigStore.ParseTime(item.StartTime) == null || ConfigStore.ParseTime(item.EndTime) == null)
@@ -445,10 +474,13 @@ public partial class MainWindow : Window
         if (!ValidateTimes()) return;
 
         int.TryParse(TxtDefaultAdvance.Text.Trim(), out var advance);
+        int.TryParse(TxtDefaultClassMinutes.Text.Trim(), out var classMinutes);
         _config.DefaultAdvanceMinutes = advance;
+        _config.DefaultClassMinutes = classMinutes;
         _config.RingtonePath = TxtRingtone.Text.Trim();
         _config.AlarmEnabled = ChkAlarmEnabled.IsChecked == true;
         _config.SeewoLoginEnabled = ChkSeewoLogin.IsChecked == true;
+        _config.SnapshotRestoreEnabled = ChkSnapshotRestore.IsChecked == true;
         _config.StartWithWindows = ChkAutoStart.IsChecked == true;
 
         try
@@ -534,6 +566,101 @@ public partial class MainWindow : Window
         var tt = ScheduleEngine.GetTimetableForDate(_config, DateTime.Now);
         var subject = tt?.Entries.FirstOrDefault()?.Subject ?? _config.Subjects.FirstOrDefault() ?? "语文";
         App.Current.ShowTestAlarm(subject);
+    }
+
+    // ---------------- 希沃快照 ----------------
+
+    /// <summary>供 App / 调度器把快照执行结果同步到设置页。</summary>
+    public void SetSnapshotStatus(string message) => TxtSnapshotStatus.Text = "快照状态：" + message;
+
+    private void UpdateSnapshotStatus()
+    {
+        var path = SeewoSnapshotService.ResolvePath(_config.SeewoSnapshotPath);
+        if (File.Exists(path))
+        {
+            var info = new FileInfo(path);
+            TxtSnapshotStatus.Text =
+                $"快照状态：已采样（{info.Length / 1024.0 / 1024.0:0.0} MB，{info.LastWriteTime:yyyy-MM-dd HH:mm}）\n{path}";
+        }
+        else
+        {
+            TxtSnapshotStatus.Text = "快照状态：尚未采样。安装时勾选“希沃采样”会自动生成，也可点击“立即采样希沃”。\n" + path;
+        }
+    }
+
+    private async void BtnCaptureSnapshot_Click(object sender, RoutedEventArgs e)
+    {
+        CommitGrids();
+        if (MessageBox.Show("采样会先结束当前希沃进程（未保存的课件请先保存）。确定继续？", "希沃采样",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        var path = SeewoSnapshotService.ResolvePath(_config.SeewoSnapshotPath);
+        TxtSnapshotStatus.Text = "快照状态：正在采样，请稍候…";
+        try
+        {
+            var (ok, message) = await new SeewoSnapshotService().CaptureAsync(path);
+            if (ok)
+            {
+                _config.SeewoSnapshotEnabled = true;
+                _config.SeewoSnapshotPath = path;
+                _config.SeewoLoginEnabled = true;
+                ConfigStore.Save(_config);
+                App.Current.ReloadConfig(_config.Clone());
+            }
+            UpdateSnapshotStatus();
+            MessageBox.Show(message, ok ? "采样完成" : "采样失败", MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Error);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("采样失败：" + ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private async void BtnRestoreSnapshot_Click(object sender, RoutedEventArgs e)
+    {
+        CommitGrids();
+        var path = SeewoSnapshotService.ResolvePath(_config.SeewoSnapshotPath);
+        if (!File.Exists(path))
+        {
+            MessageBox.Show("还没有快照文件，请先采样。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (MessageBox.Show("恢复快照会结束希沃进程并删除当前希沃文件，再还原快照。确定继续？", "恢复快照",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        TxtSnapshotStatus.Text = "快照状态：正在恢复，请稍候…";
+        try
+        {
+            var (ok, message) = await new SeewoSnapshotService().RestoreAsync(path);
+            UpdateSnapshotStatus();
+            MessageBox.Show(message, ok ? "恢复完成" : "恢复失败", MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Error);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("恢复失败：" + ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void BtnOpenSnapshotDir_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = SeewoSnapshotService.ResolvePath(_config.SeewoSnapshotPath);
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+                Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     protected override void OnClosing(CancelEventArgs e)

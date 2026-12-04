@@ -16,6 +16,7 @@ public partial class App : Application
     private AlarmScheduler? _scheduler;
     private readonly List<AlarmWindow> _overlays = new();
     private readonly List<ScreenCoverWindow> _covers = new();
+    private SeewoSnapshotScheduler? _snapshotScheduler;
 
     public static new App Current => (App)Application.Current;
     public AppConfig Config { get; private set; } = new();
@@ -23,9 +24,26 @@ public partial class App : Application
     public SmartUrlService SmartUrls { get; private set; } = null!;
     public static bool IsExiting { get; private set; }
 
+    /// <summary>是否正在显示全屏提醒或响铃（快照恢复需要避开）。</summary>
+    public bool IsAlarmShowing => _overlays.Count > 0 || _covers.Count > 0 || _activeRing != null;
+
+    /// <summary>快照式自动登录是否已接管上课前的希沃登录。</summary>
+    public bool SnapshotAutoLoginActive =>
+        Config.SeewoLoginEnabled &&
+        Config.SnapshotRestoreEnabled &&
+        Config.SeewoSnapshotEnabled &&
+        SeewoSnapshotService.Exists(Config.SeewoSnapshotPath);
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // 安装程序的采样/关闭登录参数：必须在单实例互斥量之前处理
+        if (HandleInstallArgs(e.Args))
+        {
+            Shutdown();
+            return;
+        }
 
         _mutex = new Mutex(true, @"Global\ClassManager.SingleInstance", out var createdNew);
         if (!createdNew)
@@ -54,6 +72,9 @@ public partial class App : Application
         SmartUrls = new SmartUrlService();
         SmartUrls.Start(Config);
 
+        _snapshotScheduler = new SeewoSnapshotScheduler(this, Config);
+        _snapshotScheduler.Start();
+
         SetupTray();
 
         // 首次启动自动打开使用说明页
@@ -68,6 +89,49 @@ public partial class App : Application
         var silent = e.Args.Any(a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase));
         if (!silent || e.Args.Any(a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase)))
             ShowSettings();
+    }
+
+    /// <summary>处理安装程序的命令行参数；返回 true 表示已处理并应退出。</summary>
+    private static bool HandleInstallArgs(string[] args)
+    {
+        if (args.Any(a => a.Equals("--install-seewo-snapshot", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                var cfg = ConfigStore.Load();
+                var path = SeewoSnapshotService.ResolvePath(cfg.SeewoSnapshotPath);
+                var (ok, message) = new SeewoSnapshotService().Capture(path);
+                cfg.SeewoSnapshotEnabled = ok;
+                cfg.SeewoSnapshotPath = path;
+                if (ok) cfg.SeewoLoginEnabled = true;
+                ConfigStore.Save(cfg);
+                AppPaths.Log("app", "--install-seewo-snapshot：" + message);
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log("app", "--install-seewo-snapshot 异常：" + ex.Message);
+            }
+            return true;
+        }
+
+        if (args.Any(a => a.Equals("--disable-seewo-login", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                var cfg = ConfigStore.Load();
+                cfg.SeewoLoginEnabled = false;
+                cfg.SeewoSnapshotEnabled = false;
+                ConfigStore.Save(cfg);
+                AppPaths.Log("app", "未选择希沃采样，已关闭希沃自动登录。");
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log("app", "--disable-seewo-login 异常：" + ex.Message);
+            }
+            return true;
+        }
+
+        return false;
     }
 
     public void ShowSettings()
@@ -89,10 +153,14 @@ public partial class App : Application
         Config = config;
         _scheduler?.UpdateConfig(config);
         SmartUrls?.UpdateConfig(config);
+        _snapshotScheduler?.UpdateConfig(config);
         AutoStart.Apply(config.StartWithWindows);
         UpdateTrayState();
         _mainWindow?.RefreshStatus();
     }
+
+    /// <summary>把快照状态同步到设置窗口（若已打开）。</summary>
+    public void NotifySnapshotStatus(string message) => _mainWindow?.SetSnapshotStatus(message);
 
     /// <summary>托盘开关：启用/关闭全部闹钟（响铃与希沃登录）。</summary>
     public void ToggleAlarmEnabled()
@@ -195,6 +263,7 @@ public partial class App : Application
         IsExiting = true;
         CloseAlarmOverlays();
         _scheduler?.Stop();
+        _snapshotScheduler?.Stop();
         SmartUrls?.CloseAll();
         if (_tray != null)
         {
@@ -242,7 +311,7 @@ public partial class App : Application
             {
                 AppPaths.Log("seewo", $"科目「{item.Subject}」为连堂，保持希沃当前登录状态，不执行任何操作。");
             }
-            else if (Config.SeewoLoginEnabled && item.IsCourse)
+            else if (Config.SeewoLoginEnabled && item.IsCourse && !SnapshotAutoLoginActive)
             {
                 var account = Config.SeewoAccounts.FirstOrDefault(a =>
                     string.Equals(a.Subject, item.Subject, StringComparison.Ordinal) && a.HasPassword);

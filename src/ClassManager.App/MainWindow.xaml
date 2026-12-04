@@ -71,7 +71,7 @@
 
                             <StackPanel Grid.Row="0" Margin="0,0,0,10">
                                 <TextBlock x:Name="TxtCurrentTimetable" Text="当前课程表" FontWeight="Bold" FontSize="15" />
-                                <TextBlock Text="每节课只设置上课时间（无下课时间）。时间格式 HH:mm，提前 N 分钟响铃。"
+                                <TextBlock Text="默认每堂课 40 分钟；可单独填写下课时间或时长覆盖。时间格式 HH:mm，提前 N 分钟响铃。"
                                            FontSize="11" Foreground="{StaticResource SubtleTextBrush}" Margin="0,4,0,0" />
                             </StackPanel>
 
@@ -89,7 +89,9 @@
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
-                                    <DataGridTextColumn Header="提前(分钟)" Width="110" Binding="{Binding AdvanceMinutes, UpdateSourceTrigger=LostFocus}" />
+                                    <DataGridTextColumn Header="提前(分钟)" Width="100" Binding="{Binding AdvanceMinutes, UpdateSourceTrigger=LostFocus}" />
+                                    <DataGridTextColumn Header="下课时间(可选)" Width="120" Binding="{Binding EndTime, UpdateSourceTrigger=LostFocus}" />
+                                    <DataGridTextColumn Header="时长(分钟)" Width="100" Binding="{Binding DurationMinutes, UpdateSourceTrigger=LostFocus}" />
                                     <DataGridTextColumn Header="备注" Width="*" Binding="{Binding Note, UpdateSourceTrigger=LostFocus}" />
                                 </DataGrid.Columns>
                             </DataGrid>
@@ -266,6 +268,10 @@
                                     <TextBlock Text="新建上课条目时自动带入该值，仍可逐条单独修改。"
                                                FontSize="11" Foreground="{StaticResource SubtleTextBrush}" Margin="0,4,0,8" />
                                     <TextBox x:Name="TxtDefaultAdvance" Width="120" HorizontalAlignment="Left" />
+                                    <TextBlock Text="每堂课默认时长（分钟）" FontWeight="Bold" FontSize="15" Margin="0,16,0,0" />
+                                    <TextBlock Text="默认 40 分钟；课程条目可用“下课时间”或“时长”单独覆盖。"
+                                               FontSize="11" Foreground="{StaticResource SubtleTextBrush}" Margin="0,4,0,8" />
+                                    <TextBox x:Name="TxtDefaultClassMinutes" Width="120" HorizontalAlignment="Left" />
                                     <CheckBox x:Name="ChkAlarmEnabled" Content="启用上课闹钟（关闭后不响铃）"
                                               Margin="0,18,0,0" VerticalContentAlignment="Center" />
                                     <CheckBox x:Name="ChkSeewoLogin" Content="闹钟触发后自动执行希沃登录（按当堂科目）"
@@ -315,6 +321,24 @@
                                 </ItemsControl>
                                 <Button Content="希沃登录自检（后台执行，不弹窗）" HorizontalAlignment="Left"
                                         Margin="0,12,0,0" Click="BtnTestSeewo_Click" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="希沃快照恢复（下课后自动还原 + 自动登录）" FontWeight="Bold" FontSize="15" />
+                                <TextBlock Text="安装时已对希沃白板5采样。下课后静默监听屏幕，下一节课前 3 分钟、连续 2 分钟无点击时恢复快照并自动登录；恢复前 18 秒静默检查登录状态，已登录会弹出 13 秒提醒（无声音）。"
+                                           FontSize="11" Foreground="{StaticResource SubtleTextBrush}" Margin="0,4,0,10" TextWrapping="Wrap" />
+                                <CheckBox x:Name="ChkSnapshotRestore" Content="启用下课后快照恢复与自动登录"
+                                          VerticalContentAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button Content="立即采样希沃" Click="BtnCaptureSnapshot_Click" />
+                                    <Button Content="立即恢复快照" Click="BtnRestoreSnapshot_Click" />
+                                    <Button Content="打开快照目录" Click="BtnOpenSnapshotDir_Click" />
+                                </StackPanel>
+                                <TextBlock x:Name="TxtSnapshotStatus" FontSize="11" Foreground="{StaticResource SubtleTextBrush}"
+                                           Margin="0,10,0,0" TextWrapping="Wrap" Text="快照状态：加载中…" />
                             </StackPanel>
                         </Border>
 

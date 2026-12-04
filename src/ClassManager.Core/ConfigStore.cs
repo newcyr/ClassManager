@@ -8,7 +8,7 @@ namespace ClassManager.Core;
 public static class ConfigStore
 {
     /// <summary>当前 JSON 结构版本。</summary>
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     public static readonly JsonSerializerOptions Options = new()
     {
@@ -112,6 +112,10 @@ public static class ConfigStore
                 e.Time = NormalizeTime(e.Time);
                 e.Subject = (e.Subject ?? "").Trim();
                 e.AdvanceMinutes = Math.Clamp(e.AdvanceMinutes, 0, 180);
+                e.DurationMinutes = Math.Clamp(e.DurationMinutes, 0, 300);
+                e.EndTime = string.IsNullOrWhiteSpace(e.EndTime)
+                    ? ""
+                    : (ParseTime(e.EndTime) is { } et ? $"{et.Hours:00}:{et.Minutes:00}" : "");
                 e.Note ??= "";
                 if (e.Subject.Length > 0 && !cfg.Subjects.Contains(e.Subject)) cfg.Subjects.Add(e.Subject);
             }
@@ -152,6 +156,10 @@ public static class ConfigStore
         }
 
         cfg.DefaultAdvanceMinutes = Math.Clamp(cfg.DefaultAdvanceMinutes, 0, 180);
+        cfg.DefaultClassMinutes = Math.Clamp(cfg.DefaultClassMinutes <= 0 ? 40 : cfg.DefaultClassMinutes, 1, 300);
+        cfg.SnapshotIdleMinutes = Math.Clamp(cfg.SnapshotIdleMinutes, 0, 30);
+        cfg.SnapshotLeadMinutes = Math.Clamp(cfg.SnapshotLeadMinutes, 1, 15);
+        cfg.SeewoSnapshotPath = (cfg.SeewoSnapshotPath ?? "").Trim();
 
         cfg.SmartUrls ??= new List<SmartUrlItem>();
         var usedSmartIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

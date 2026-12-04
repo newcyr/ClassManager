@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace ClassManager.Core;
 
 /// <summary>
-/// 课程表 JSON 的根节点（schemaVersion = 1），与设置界面字段一一对应。
+/// 课程表 JSON 的根节点（schemaVersion），与设置界面字段一一对应。
 /// </summary>
 public sealed class AppConfig
 {
@@ -43,6 +43,24 @@ public sealed class AppConfig
     /// <summary>是否开机自启动（写入 HKCU Run）。</summary>
     public bool StartWithWindows { get; set; } = true;
 
+    /// <summary>每堂课默认时长（分钟），默认 40；条目可单独覆盖。</summary>
+    public int DefaultClassMinutes { get; set; } = 40;
+
+    /// <summary>安装时是否已对希沃白板5做过采样快照。</summary>
+    public bool SeewoSnapshotEnabled { get; set; }
+
+    /// <summary>希沃快照包路径（.zip），为空时使用数据目录下的默认路径。</summary>
+    public string SeewoSnapshotPath { get; set; } = "";
+
+    /// <summary>下课后是否启用“静默监听 + 定时恢复快照 + 自动登录”。</summary>
+    public bool SnapshotRestoreEnabled { get; set; } = true;
+
+    /// <summary>下课后希沃界面连续无点击的判定分钟数（默认 2）。</summary>
+    public int SnapshotIdleMinutes { get; set; } = 2;
+
+    /// <summary>在下一节课开始前多少分钟执行恢复（默认 3）。</summary>
+    public int SnapshotLeadMinutes { get; set; } = 3;
+
     public AppConfig Clone() => ConfigStore.Deserialize(ConfigStore.Serialize(this))!;
 }
 
@@ -54,7 +72,7 @@ public sealed class Timetable
     public List<CourseEntry> Entries { get; set; } = new();
 }
 
-/// <summary>上课条目（只有上课时间，没有下课时间）。</summary>
+/// <summary>上课条目（上课时间 + 时长或下课时间）。</summary>
 public sealed class CourseEntry
 {
     /// <summary>上课时间，24 小时制 "HH:mm"。</summary>
@@ -62,6 +80,12 @@ public sealed class CourseEntry
     public string Subject { get; set; } = "";
     public int AdvanceMinutes { get; set; } = 1;
     public string Note { get; set; } = "";
+
+    /// <summary>本堂课时长（分钟）；0 表示使用全局默认课堂时长。</summary>
+    public int DurationMinutes { get; set; }
+
+    /// <summary>可选的固定下课时间 "HH:mm"；非空时优先于时长计算。</summary>
+    public string EndTime { get; set; } = "";
 }
 
 /// <summary>独立闹钟。</summary>

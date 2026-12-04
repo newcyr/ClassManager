@@ -1,7 +1,7 @@
 ; 班级管理小师 - Inno Setup 6 打包脚本
 ; 编译：ISCC.exe installer\setup.iss
 #define MyAppName "班级管理小师"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.3.0"
 #define MyAppPublisher "newcyr"
 #define MyAppExeName "ClassManager.exe"
 #define MyAppUrl "https://newcyr.github.io/class/kj.html"
@@ -42,6 +42,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："; Flags: checkedonce
+Name: "seewo_snapshot"; Description: "对当前希沃白板5进行采样快照（下课后自动恢复并登录；不勾选则关闭希沃自动登录）"; GroupDescription: "希沃自动登录："; Flags: checkedonce
 
 [Files]
 Source: "..\build\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -59,4 +60,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ClassManager"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue
 
 [Run]
+; 勾选采样：安装过程中对当前希沃白板5做快照，并启用自动登录
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--install-seewo-snapshot"; Tasks: seewo_snapshot; Flags: runhidden waituntilterminated; StatusMsg: "正在采样希沃白板5，请稍候…"
+; 未勾选采样：默认关闭希沃自动登录
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--disable-seewo-login"; Tasks: not seewo_snapshot; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--tray"; Description: "立即运行 {#MyAppName}（后台托盘，首次启动会打开使用说明页）"; Flags: nowait postinstall

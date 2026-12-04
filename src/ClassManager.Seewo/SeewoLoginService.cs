@@ -133,6 +133,35 @@ public sealed class SeewoLoginService
         }
     }
 
+    /// <summary>
+    /// 静默检查希沃当前是否处于已登录状态：只读取 UIA 信息，不点击、不抢焦点、不改变任何界面。
+    /// 返回 true=已登录，false=未登录/未运行，null=无法判断。
+    /// </summary>
+    public Task<bool?> CheckLoggedInSilentlyAsync(CancellationToken ct = default)
+    {
+        if (ct.IsCancellationRequested) return Task.FromResult<bool?>(null);
+        try
+        {
+            var process = FindRunningProcess();
+            if (process == null) return Task.FromResult<bool?>(false);
+
+            var hwnd = FindUsableWindow(process);
+            if (hwnd == IntPtr.Zero) return Task.FromResult<bool?>(false);
+
+            var root = UiaHelper.ElementFromHandle(hwnd);
+            if (root == null) return Task.FromResult<bool?>(null);
+
+            var loggedIn = IsLoggedIn(root) || FindLogoutTarget(process, hwnd) != null;
+            AppPaths.Log("seewo", "静默登录状态检查：" + (loggedIn ? "已登录" : "未登录"));
+            return Task.FromResult<bool?>(loggedIn);
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("seewo", "静默登录状态检查异常（已忽略）：" + ex.Message);
+            return Task.FromResult<bool?>(null);
+        }
+    }
+
     private static string MaskAccount(string account) =>
         account.Length <= 2 ? "**" : account.Substring(0, 1) + "***" + account.Substring(account.Length - 1);
 

@@ -19,6 +19,10 @@ public static class AppPaths
 
     public static string ConfigFile => Path.Combine(DataDir, "config.json");
     public static string StateFile => Path.Combine(DataDir, "state.json");
+
+    /// <summary>希沃快照包默认路径。</summary>
+    public static string SnapshotFile => Path.Combine(DataDir, "seewo-snapshot.zip");
+
     public static string LogDir
     {
         get
